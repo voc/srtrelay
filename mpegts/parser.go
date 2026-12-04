@@ -1,7 +1,6 @@
 package mpegts
 
 import (
-	"encoding/binary"
 	"errors"
 	"io"
 	"log"
@@ -143,14 +142,16 @@ func (p *Parser) Parse(data []byte) error {
 func (p *Parser) ParsePSI(data []byte) (bool, error) {
 	// skip to section header
 	ptr := int(data[0])
-	offset := 1 + ptr
+	if 1+ptr > len(data) {
+		return false, io.ErrUnexpectedEOF
+	}
+	section := data[1+ptr:]
 	shouldStore := false
 
-	hdr, err := ParsePSIHeader(data[offset:])
+	hdr, err := ParsePSIHeader(section)
 	if err != nil {
 		return false, err
 	}
-	offset += PSIHeaderLen
 
 	// We are only interested in PAT and PMT
 	switch hdr.tableID {
@@ -160,17 +161,9 @@ func (p *Parser) ParsePSI(data []byte) (bool, error) {
 			return false, nil
 		}
 
-		end := offset + int(hdr.sectionLength-9)/4
-		for {
-			programNumber := binary.BigEndian.Uint16(data[offset : offset+2])
-			offset += 2
-			pid := binary.BigEndian.Uint16(data[offset:offset+2]) & 0x1fff
-			offset += 2
-			if programNumber != 0 {
-				p.pmtMap[pid] = programNumber
-			}
-			if offset >= end {
-				break
+		for _, program := range PATPrograms(section, hdr) {
+			if program.ProgramNumber != 0 {
+				p.pmtMap[program.PID] = program.ProgramNumber
 			}
 		}
 		shouldStore = true
@@ -186,37 +179,18 @@ func (p *Parser) ParsePSI(data []byte) (bool, error) {
 			return false, nil
 		}
 
-		// skip PCR PID
-		offset += 2
-
-		programInfoLength := binary.BigEndian.Uint16(data[offset:offset+2]) & 0xfff
-		offset += 2 + int(programInfoLength)
-
-		end := offset + int(hdr.sectionLength-programInfoLength-13)
-		for {
-			streamType := data[offset]
-			offset++
-
-			elementaryPID := binary.BigEndian.Uint16(data[offset:offset+2]) & 0x1fff
-			offset += 2
-
-			esInfoLength := binary.BigEndian.Uint16(data[offset:offset+2]) & 0xfff
-			offset += 2 + int(esInfoLength)
-
-			_, hasParser := p.tspMap[elementaryPID]
+		_, streams := PMTStreams(section, hdr)
+		for _, stream := range streams {
+			_, hasParser := p.tspMap[stream.PID]
 			if !hasParser {
-				switch streamType {
+				switch stream.StreamType {
 				case StreamTypeH264:
-					p.tspMap[elementaryPID] = &ElementaryStream{CodecParser: H264Parser{}}
+					p.tspMap[stream.PID] = &ElementaryStream{CodecParser: H264Parser{}}
 				case StreamTypeH265:
-					p.tspMap[elementaryPID] = &ElementaryStream{CodecParser: H265Parser{}}
+					p.tspMap[stream.PID] = &ElementaryStream{CodecParser: H265Parser{}}
 				default:
 					// log.Println("Unknown streamtype", elementaryPID)
 				}
-			}
-
-			if offset >= end {
-				break
 			}
 		}
 
