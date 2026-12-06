@@ -11,6 +11,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 	"github.com/voc/srtrelay/auth"
+	"github.com/voc/srtrelay/timesync"
 )
 
 const MetricsNamespace = "srtrelay"
@@ -20,6 +21,8 @@ type Config struct {
 	Auth    AuthConfig    `toml:"auth"`
 	API     APIConfig     `toml:"api"`
 	Profile ProfileConfig `toml:"profile"`
+
+	MISBSync MISBSyncConfig `toml:"misbSync"`
 }
 
 type AppConfig struct {
@@ -64,6 +67,26 @@ type ProfileConfig struct {
 	Address string `toml:"address"`
 }
 
+// MISBSyncConfig tunes the alignment of streams by their MISB ST 0604 time stamps
+type MISBSyncConfig struct {
+	// Align published streams by their MISB ST 0604 time stamps: each packet is held until
+	// targetLatency after the capture time its stream's clock maps it to, so that all aligned
+	// streams present pictures captured at the same time together. Streams without time stamps
+	// pass straight through. Off by default, since aligned streams are presented targetLatency
+	// after capture. When it's on, the host running the relay should have a disciplined clock, so
+	// that targetLatency is kept accurately.
+	DoMISBSync bool `toml:"doMisbSync"`
+
+	// The latency of every aligned stream, from capture by its MISB ST 0604 time stamps to
+	// presentation by the relay's clock. Streams that reach the relay later than this, or whose
+	// time stamps are ahead of the relay's clock, are dropped.
+	TargetLatency auth.Duration `toml:"targetLatency"`
+
+	// With doMisbSync on, warn at startup if no time client disciplines the relay's clock, which
+	// targetLatency is measured against
+	WarnOnUndisciplinedClock bool `toml:"warnOnUndisciplinedClock"`
+}
+
 // GetAuthenticator creates a new authenticator according to AuthConfig
 func GetAuthenticator(conf AuthConfig) (auth.Authenticator, error) {
 	switch conf.Type {
@@ -102,6 +125,10 @@ func Parse(paths []string) (*Config, error) {
 		API: APIConfig{
 			Enabled: true,
 			Address: ":8080",
+		},
+		MISBSync: MISBSyncConfig{
+			TargetLatency:            auth.Duration(timesync.DefaultTargetLatency),
+			WarnOnUndisciplinedClock: true,
 		},
 	}
 

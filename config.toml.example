@@ -70,3 +70,24 @@ addresses = ["localhost:1337"]
 
 # Key of the form-field to send the stream password in
 #passwordParam = "auth"
+
+[misbSync]
+# Align published streams by their MISB ST 0604 time stamps: each packet is held until
+# targetLatency after the capture time its stream's clock maps it to, so that all aligned
+# streams present pictures captured at the same time together. Streams without time stamps
+# pass straight through. Off by default, since aligned streams are presented targetLatency
+# after capture.
+# When it's on, the host running the relay should have a disciplined clock, so that
+# targetLatency is kept accurately, and the API's /metrics reports each stream's
+# alignment as srtrelay_misb_sync_*.
+#doMisbSync = false
+
+# The latency of every aligned stream, from capture by its MISB ST 0604 time stamps to
+# presentation by the relay's clock. Streams that reach the relay later than this, or whose
+# time stamps are ahead of the relay's clock, are dropped. Streams without time stamps are
+# unaffected.
+#targetLatency = "5s"
+
+# With doMisbSync on, warn at startup if no time client disciplines the relay's clock, which
+# targetLatency is measured against.
+#warnOnUndisciplinedClock = true

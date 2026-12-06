@@ -25,6 +25,7 @@ type Server struct {
 
 func NewServer(conf config.APIConfig, srtServer *srt.Server) *Server {
 	prometheus.MustRegister(NewExporter(srtServer))
+	prometheus.MustRegister(NewSyncExporter(srtServer))
 	log.Println("Registered server metrics")
 	return &Server{
 		conf:      conf,

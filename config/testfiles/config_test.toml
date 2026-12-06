@@ -22,3 +22,8 @@ url = "http://localhost:1235/publish"
 timeout = "5s"
 application = "foo"
 passwordParam = "pass"
+
+[misbSync]
+doMisbSync = true
+targetLatency = "30s"
+warnOnUndisciplinedClock = false

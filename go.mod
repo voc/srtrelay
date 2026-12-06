@@ -3,11 +3,13 @@ module github.com/voc/srtrelay
 go 1.24
 
 require (
+	github.com/Eyevinn/mp4ff v0.64.0
 	github.com/IGLOU-EU/go-wildcard/v2 v2.1.0
 	github.com/Showmax/go-fqdn v1.0.0
 	github.com/datarhei/gosrt v0.9.0
 	github.com/pelletier/go-toml/v2 v2.2.4
 	github.com/prometheus/client_golang v1.23.2
+	golang.org/x/sys v0.35.0
 	gotest.tools/v3 v3.5.2
 )
 
@@ -23,6 +25,5 @@ require (
 	github.com/prometheus/procfs v0.16.1 // indirect
 	go.yaml.in/yaml/v2 v2.4.2 // indirect
 	golang.org/x/crypto v0.33.0 // indirect
-	golang.org/x/sys v0.35.0 // indirect
 	google.golang.org/protobuf v1.36.8 // indirect
 )
