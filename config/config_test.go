@@ -32,6 +32,10 @@ func TestConfig(t *testing.T) {
 	assert.Equal(t, conf.Auth.HTTP.Timeout, auth.Duration(time.Second*5))
 	assert.Equal(t, conf.Auth.HTTP.Application, "foo")
 	assert.Equal(t, conf.Auth.HTTP.PasswordParam, "pass")
+
+	assert.Equal(t, conf.MISBSync.DoMISBSync, true)
+	assert.Equal(t, conf.MISBSync.TargetLatency, auth.Duration(30*time.Second))
+	assert.Equal(t, conf.MISBSync.WarnOnUndisciplinedClock, false)
 }
 
 func TestDefaultConfig(t *testing.T) {
@@ -52,6 +56,10 @@ func TestDefaultConfig(t *testing.T) {
 
 	assert.Equal(t, conf.Auth.Type, "static")
 	assert.Equal(t, conf.Auth.Static.Allow[0], "*")
+
+	assert.Equal(t, conf.MISBSync.DoMISBSync, false)
+	assert.Equal(t, conf.MISBSync.TargetLatency, auth.Duration(5*time.Second))
+	assert.Equal(t, conf.MISBSync.WarnOnUndisciplinedClock, true)
 }
 
 func TestParseAddress(t *testing.T) {

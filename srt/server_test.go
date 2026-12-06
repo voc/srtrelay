@@ -7,13 +7,15 @@ import (
 	"net"
 	"net/netip"
 	"reflect"
-	"sync"
+	gosync "sync"
 	"testing"
 	"time"
 
 	gosrt "github.com/datarhei/gosrt"
+	"github.com/voc/srtrelay/internal/corpus"
 	"github.com/voc/srtrelay/relay"
 	"github.com/voc/srtrelay/stream"
+	"github.com/voc/srtrelay/timesync"
 )
 
 func compareStats(got, expected []*relay.StreamStatistics) error {
@@ -92,8 +94,14 @@ func (s *testSocket) RemoteAddr() net.Addr {
 }
 
 func TestPublish(t *testing.T) {
+	t.Run("without sync", func(t *testing.T) { testPublish(t, nil) })
+	// data without time stamps passes straight through
+	t.Run("with sync", func(t *testing.T) { testPublish(t, timesync.NewManager(timesync.Config{})) })
+}
+
+func testPublish(t *testing.T, sync *timesync.Manager) {
 	s := NewServer(&Config{
-		Server: ServerConfig{PacketSize: 1316},
+		Server: ServerConfig{PacketSize: 1316, Sync: sync},
 		Relay:  relay.RelayConfig{BufferSize: 50, PacketSize: 1316},
 	})
 
@@ -104,7 +112,7 @@ func TestPublish(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var wg sync.WaitGroup
+	var wg gosync.WaitGroup
 	wg.Add(2)
 
 	// pub routine
@@ -143,5 +151,48 @@ func TestPublish(t *testing.T) {
 	wg.Wait()
 	if wr.numWritten != 100 {
 		t.Errorf("Wrong number of packets written: got %d, expected %d", wr.numWritten, 100)
+	}
+}
+
+// TestPublish_ClockOffset publishes a stream whose time stamps are days away from the relay's
+// clock: the relay drops it
+func TestPublish_ClockOffset(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs in real time")
+	}
+	sync := timesync.NewManager(timesync.Config{})
+	go sync.Run(t.Context())
+	s := NewServer(&Config{
+		Server: ServerConfig{PacketSize: corpus.ChunkLen, Sync: sync},
+		Relay:  relay.RelayConfig{BufferSize: 1 << 20, PacketSize: corpus.ChunkLen},
+	})
+	chunks, err := corpus.Streams[0].Chunks()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := stream.NewStreamID("test", "", stream.ModePublish)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// the corpus was captured at corpus.Start, unless that is today, shift it out of range
+	if d := time.Since(corpus.Start); d < 2*timesync.DefaultTargetLatency && d > -2*timesync.DefaultTargetLatency {
+		t.Skip("the corpus is too recent to be out of range")
+	}
+	rd := testSocket{ch: make(chan []byte)}
+	go func() {
+		start := time.Now()
+		for _, c := range chunks {
+			time.Sleep(time.Until(start.Add(c.At)))
+			select {
+			case rd.ch <- c.Data:
+			case <-t.Context().Done():
+				return
+			}
+		}
+	}()
+	err = s.publish(&srtConn{log: slog.Default(), socket: &rd, streamid: id})
+	if err != timesync.ErrClockOffset {
+		t.Errorf("publish returned %v, want %v", err, timesync.ErrClockOffset)
 	}
 }

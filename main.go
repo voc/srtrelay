@@ -20,6 +20,7 @@ import (
 	"github.com/voc/srtrelay/config"
 	"github.com/voc/srtrelay/relay"
 	"github.com/voc/srtrelay/srt"
+	"github.com/voc/srtrelay/timesync"
 )
 
 func parseFlags(conf *config.Config) {
@@ -33,6 +34,12 @@ func parseFlags(conf *config.Config) {
 	flags.UintVar(&conf.App.LatencyMs, "latency", conf.App.LatencyMs, "srt protocol latency in ms")
 	flags.UintVar(&conf.App.Buffersize, "buffersize", conf.App.Buffersize,
 		`relay buffer size in bytes, determines maximum delay of a client`)
+	flags.BoolVar(&conf.MISBSync.DoMISBSync, "domisbsync", conf.MISBSync.DoMISBSync,
+		"align published streams by their MISB ST 0604 time stamps, presenting them -targetlatency after capture")
+	flags.DurationVar((*time.Duration)(&conf.MISBSync.TargetLatency), "targetlatency", time.Duration(conf.MISBSync.TargetLatency),
+		"with -domisbsync, the latency of aligned streams from capture; streams that arrive later, or whose time stamps are ahead of the relay's clock, are dropped")
+	flags.BoolVar(&conf.MISBSync.WarnOnUndisciplinedClock, "warnonundisciplinedclock", conf.MISBSync.WarnOnUndisciplinedClock,
+		"with -domisbsync, warn at startup if no time client disciplines the relay's clock")
 	flags.StringVar(&conf.Profile.Address, "pprof", "", "enable profiling server on given address")
 	_ = flags.Parse(os.Args[1:])
 	conf.App.Addresses = strings.Split(*addresses, ",")
@@ -77,6 +84,17 @@ func main() {
 		log.Fatal(err)
 	}
 
+	// align streams by their MISB ST 0604 time stamps, if enabled
+	var syncManager *timesync.Manager
+	if conf.MISBSync.DoMISBSync {
+		syncManager = timesync.NewManager(timesync.Config{
+			TargetLatency: time.Duration(conf.MISBSync.TargetLatency),
+		})
+		if conf.MISBSync.WarnOnUndisciplinedClock {
+			timesync.CheckClock()
+		}
+	}
+
 	serverConfig := srt.Config{
 		Server: srt.ServerConfig{
 			Addresses:     addresses,
@@ -86,6 +104,7 @@ func main() {
 			SyncClients:   conf.App.SyncClients,
 			PacketSize:    conf.App.PacketSize,
 			Auth:          auth,
+			Sync:          syncManager,
 		},
 		Relay: relay.RelayConfig{
 			BufferSize: conf.App.Buffersize,
@@ -96,6 +115,9 @@ func main() {
 	// setup graceful shutdown
 	ctx, cancel := context.WithCancel(context.Background())
 	handleSignal(ctx, cancel)
+	if syncManager != nil {
+		go syncManager.Run(ctx)
+	}
 
 	// create server
 	srtServer := srt.NewServer(&serverConfig)

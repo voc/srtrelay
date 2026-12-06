@@ -20,6 +20,7 @@ import (
 	"github.com/voc/srtrelay/format"
 	"github.com/voc/srtrelay/relay"
 	"github.com/voc/srtrelay/stream"
+	"github.com/voc/srtrelay/timesync"
 )
 
 type Config struct {
@@ -35,6 +36,8 @@ type ServerConfig struct {
 	PacketSize    uint32
 	Auth          auth.Authenticator
 	SyncClients   bool
+	// Sync aligns published streams by their time stamps, nil relays them unchanged
+	Sync *timesync.Manager
 }
 
 type Server struct {
@@ -262,17 +265,32 @@ func (s *Server) publish(conn *srtConn) error {
 	if err != nil {
 		return err
 	}
-	defer close(pub)
 	conn.log.Info("publish")
+
+	// Push read buffers to all clients via the publish channel, through sync if enabled
+	send := func(buf *relay.Buffer) error {
+		pub <- buf
+		return nil
+	}
+	if s.config.Sync != nil {
+		stream := s.config.Sync.Add(conn.streamid.Name(), pub)
+		defer stream.Close() // closes pub
+		send = func(buf *relay.Buffer) error {
+			return stream.Write(buf, time.Now())
+		}
+	} else {
+		defer close(pub)
+	}
 
 	for {
 		buf := s.relay.AcquireBuffer()
 		n, err := conn.socket.Read(buf.Bytes())
 
-		// Push read buffers to all clients via the publish channel
 		if n > 0 {
 			buf.Resize(n)
-			pub <- buf
+			if err := send(buf); err != nil {
+				return err
+			}
 		} else {
 			buf.Release()
 		}
@@ -341,6 +359,14 @@ func (s *Server) GetSocketStatistics() []*SocketStatistics {
 	}
 
 	return statistics
+}
+
+// GetSyncStatistics reports the alignment of the published streams, nil if sync is off
+func (s *Server) GetSyncStatistics() []timesync.StreamStatistics {
+	if s.config.Sync == nil {
+		return nil
+	}
+	return s.config.Sync.Statistics()
 }
 
 func getHostname() string {
